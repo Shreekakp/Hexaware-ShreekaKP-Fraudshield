@@ -1,0 +1,36 @@
+db = db.getSiblingDB("hospital_assignment");
+db.createCollection("clinical_notes", {
+    validator: {
+        $jsonSchema: {
+            bsonType: "object",
+            required: ["visitId", "diagnosis"],
+            properties: {
+                visitId: { bsonType: "int" },
+                diagnosis: { bsonType: "string" },
+                narrative: { bsonType: "string" },
+                observations: { bsonType: "object" },
+                tags: {
+                    bsonType: "array",
+                    items: { bsonType: "string" }
+                }
+            }
+        }
+    }
+});
+db.clinical_notes.insertMany([
+    {
+        visitId: NumberInt(1),
+        diagnosis: "Hypertension",
+        narrative: "Routine follow-up",
+        tags: ["cardiology"]
+    },
+    {
+        visitId: NumberInt(2),
+        diagnosis: "Migraine",
+        observations: {
+            severity: "moderate",
+            duration: "2 hours"
+        }
+    }
+]);
+db.clinical_notes.find({ diagnosis: "Hypertension" });

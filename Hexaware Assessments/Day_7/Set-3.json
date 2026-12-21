@@ -1,0 +1,62 @@
+db.getCollection("returns-feedback").aggregate([
+    {
+        $lookup: {
+            from: "products",
+            localField: "productId",
+            foreignField: "productId",
+            as: "product"
+        }
+    },
+    { $unwind: "$product" },
+    {
+        $project: {
+            _id: 0,
+            returnId: 1,
+            productName: "$product.productName",
+            returnReason: 1,
+            feedback: 1
+        }
+    }
+]);
+
+db.getCollection("returns-feedback").aggregate([
+    {
+        $lookup: {
+            from: "customers",
+            localField: "customerId",
+            foreignField: "customerId",
+            as: "customer"
+        }
+    },
+    { $unwind: "$customer" },
+    {
+        $project: {
+            _id: 0,
+            returnId: 1,
+            customerName: "$customer.customerName",
+            returnReason: 1,
+            feedback: 1
+        }
+    }
+]);
+
+db.getCollection("returns-feedback").aggregate([
+    {
+        $lookup: {
+            from: "refunds",
+            localField: "returnId",
+            foreignField: "returnId",
+            as: "refunds"
+        }
+    },
+    {
+        $project: {
+            _id: 0,
+            returnId: 1,
+            productId: 1,
+            returnReason: 1,
+            feedback: 1,
+            refunds: 1
+        }
+    }
+]);

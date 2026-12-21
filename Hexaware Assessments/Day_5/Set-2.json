@@ -1,0 +1,18 @@
+db = db.getSiblingDB("bank_assignment");
+db.activity.drop();
+db.createCollection("activity", {
+    capped: true,
+    size: 1048576,
+    max: 1000
+});
+db.activity.insertMany(
+    Array.from({ length: 20 }, (_, i) => ({
+        customerId: (i % 2) + 1,
+        event: i % 3 === 0 ? "view" : "login",
+        at: new Date(Date.UTC(2026, 9, 1, 10, i))
+    }))
+);
+db.activity.find({
+    customerId: 1,
+    event: "login"
+}).sort({ at: -1 }).limit(5);

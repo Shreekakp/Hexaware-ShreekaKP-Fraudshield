@@ -1,0 +1,48 @@
+db.loans.aggregate([
+    {
+        $lookup: {
+            from: "customers",
+            localField: "customerId",
+            foreignField: "customerId",
+            as: "customer"
+        }
+    },
+    { $unwind: "$customer" }
+]);
+
+db.loans.aggregate([
+    {
+        $lookup: {
+            from: "repayments",
+            localField: "loanId",
+            foreignField: "loanId",
+            as: "repayments"
+        }
+    }
+]);
+
+db.loans.aggregate([
+    {
+        $lookup: {
+            from: "repayments",
+            let: { lid: "$loanId" },
+            pipeline: [
+                {
+                    $match: {
+                        $expr: { $eq: ["$loanId", "$$lid"] }
+                    }
+                },
+                { $sort: { repaymentDate: -1, _id: -1 } },
+                { $limit: 1 }
+            ],
+            as: "lastRepayment"
+        }
+    },
+    {
+        $set: {
+            lastRepayment: {
+                $ifNull: [{ $arrayElemAt: ["$lastRepayment", 0] }, null]
+            }
+        }
+    }
+]);

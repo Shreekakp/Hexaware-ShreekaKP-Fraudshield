@@ -1,0 +1,32 @@
+db = db.getSiblingDB("retail_assignment");
+
+db.createCollection("reviews", {
+    validator: {
+        $jsonSchema: {
+            bsonType: "object",
+            required: ["sku", "customer", "rating", "text"],
+            properties: {
+                sku: { bsonType: "string" },
+                customer: { bsonType: "string" },
+                rating: { bsonType: "int", minimum: 1, maximum: 5 },
+                text: { bsonType: "string" }
+            }
+        }
+    }
+});
+
+db.reviews.insertMany([
+    { _id: 1, sku: "SKU1", customer: "Asha", rating: NumberInt(5), text: "Good quality" },
+    { _id: 2, sku: "SKU2", customer: "Sam", rating: NumberInt(4), text: "Works well" }
+]);
+
+db.reviews.find({ rating: { $gte: 4 } });
+
+db.reviews.updateOne(
+    { _id: 2 },
+    { $set: { text: "Works very well" } }
+);
+
+db.reviews.deleteOne({ _id: 1 });
+
+db.reviews.find();

@@ -1,0 +1,14 @@
+async function reserveStock(productId, quantity) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+        throw new Error("Invalid quantity.");
+    }
+    const result = await db.products.updateOne(
+        { productId: productId, stock: { $gte: quantity } },
+        { $inc: { stock: -quantity } }
+    );
+    if (result.modifiedCount !== 1) {
+        throw new Error("Insufficient stock or product not found.");
+    }
+    return result;
+}
+await reserveStock(1, 2);

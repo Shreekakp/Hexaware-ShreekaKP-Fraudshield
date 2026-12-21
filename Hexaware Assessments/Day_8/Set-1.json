@@ -1,0 +1,32 @@
+const session = db.getMongo().startSession();
+const bank = session.getDatabase(db.getName());
+try {
+    session.withTransaction(() => {
+        const amount = 100;
+        const debit = bank.accounts.updateOne(
+            { accountId: 1, status: "Active", balance: { $gte: amount } },
+            { $inc: { balance: -amount } }
+        );
+        if (debit.matchedCount !== 1) {
+            throw new Error("Source account inactive or insufficient funds.");
+        }
+        const credit = bank.accounts.updateOne(
+            { accountId: 2, status: "Active" },
+            { $inc: { balance: amount } }
+        );
+        if (credit.matchedCount !== 1) {
+            throw new Error("Destination account inactive or missing.");
+        }
+        bank.accountTransactions.insertOne({
+            fromAccountId: 1,
+            toAccountId: 2,
+            amount: amount,
+            transactionDate: new Date()
+        });
+    }, {
+        readConcern: { level: "snapshot" },
+        writeConcern: { w: "majority" }
+    });
+} finally {
+    session.endSession();
+}

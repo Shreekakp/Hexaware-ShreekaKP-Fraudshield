@@ -1,0 +1,16 @@
+db.retail_sales.aggregate([
+{$match:{order_date:{$type:"string"}}},
+{$group:{_id:{$substrBytes:["$order_date",0,7]},sales:{$sum:"$basket"}}},
+{$sort:{_id:1}}
+]);
+db.retail_lines.aggregate([
+{$match:{revenue:{$gt:0}}},
+{$group:{_id:"$product_id",name:{$first:"$name"},revenue:{$sum:"$revenue"}}},
+{$sort:{revenue:-1,_id:1}},
+{$limit:5}
+]);
+db.retail_sales.aggregate([
+{$match:{basket:{$gte:0}}},
+{$group:{_id:"$city",average_basket:{$avg:"$basket"}}},
+{$sort:{_id:1}}
+]);

@@ -1,0 +1,83 @@
+db.shipments.aggregate([
+    {
+        $lookup: {
+            from: "deliveryEvents",
+            localField: "shipmentId",
+            foreignField: "shipmentId",
+            as: "deliveryEvents"
+        }
+    },
+    {
+        $project: {
+            _id: 0,
+            shipmentId: 1,
+            carrierId: 1,
+            deliveryEvents: 1
+        }
+    }
+]);
+
+db.customers.aggregate([
+    {
+        $lookup: {
+            from: "shipments",
+            localField: "customerId",
+            foreignField: "customerId",
+            as: "shipments"
+        }
+    },
+    {
+        $project: {
+            _id: 0,
+            customerId: 1,
+            customerName: 1,
+            shipments: 1
+        }
+    }
+]);
+
+db.carriers.aggregate([
+    {
+        $lookup: {
+            from: "shipments",
+            let: { cid: "$carrierId" },
+            pipeline: [
+                {
+                    $match: {
+                        $expr: {
+                            $eq: ["$carrierId", "$$cid"]
+                        }
+                    }
+                },
+                {
+                    $group: {
+                        _id: null,
+                        shipmentCount: { $sum: 1 },
+                        averageDelay: { $avg: "$delayDays" },
+                        maximumDelay: { $max: "$delayDays" },
+                        minimumDelay: { $min: "$delayDays" }
+                    }
+                }
+            ],
+            as: "delayStatistics"
+        }
+    },
+    {
+        $project: {
+            _id: 0,
+            carrierId: 1,
+            carrierName: 1,
+            delayStatistics: {
+                $ifNull: [
+                    { $arrayElemAt: ["$delayStatistics", 0] },
+                    {
+                        shipmentCount: 0,
+                        averageDelay: null,
+                        maximumDelay: null,
+                        minimumDelay: null
+                    }
+                ]
+            }
+        }
+    }
+]);

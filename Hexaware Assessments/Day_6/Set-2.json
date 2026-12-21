@@ -1,0 +1,28 @@
+db = db.getSiblingDB("day06_reporting_sample");
+db.getCollection("claims-notes").aggregate([
+  { $match: { status: { $exists: true } } },
+  { $group: { _id: "$status", claims: { $sum: 1 } } },
+  { $sort: { _id: 1 } }
+]);
+db.getCollection("claims-notes").aggregate([
+  { $match: { settled: { $ne: null } } },
+  { $group: {
+      _id: null,
+      average_days: {
+        $avg: {
+          $dateDiff: {
+            startDate: { $toDate: "$filed" },
+            endDate: { $toDate: "$settled" },
+            unit: "day"
+          }
+        }
+      }
+  } },
+  { $sort: { _id: 1 } }
+]);
+db.getCollection("claims-notes").aggregate([
+  { $match: { damage: { $exists: true } } },
+  { $group: { _id: "$damage", claims: { $sum: 1 } } },
+  { $sort: { claims: -1, _id: 1 } },
+  { $limit: 3 }
+]);

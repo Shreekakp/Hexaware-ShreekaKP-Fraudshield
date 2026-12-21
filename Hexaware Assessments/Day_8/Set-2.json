@@ -1,0 +1,32 @@
+async function bookSeat(flightId, seatNumber, passengerId, fare) {
+    if (!Number.isFinite(fare) || fare <= 0) {
+        throw new Error("Invalid fare.");
+    }
+    const session = db.getMongo().startSession();
+    const bookingDb = session.getDatabase(db.getName());
+    try {
+        await session.withTransaction(async () => {
+            const seat = await bookingDb.seats.updateOne(
+                { flightId: flightId, seatNumber: seatNumber, status: "Available" },
+                { $set: { status: "Booked" } }
+            );
+            if (seat.modifiedCount !== 1) {
+                throw new Error("Seat is unavailable.");
+            }
+            await bookingDb.bookings.insertOne({
+                flightId: flightId,
+                seatNumber: seatNumber,
+                passengerId: passengerId,
+                fare: fare,
+                bookingDate: new Date()
+            });
+        }, {
+            readConcern: { level: "snapshot" },
+            writeConcern: { w: "majority" }
+        });
+        print("Booking successful.");
+    } finally {
+        await session.endSession();
+    }
+}
+await bookSeat(1, "12C", 105, 5500);

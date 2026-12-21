@@ -1,0 +1,26 @@
+db = db.getSiblingDB("day06_reporting_sample");
+db.getCollection("usage-events").aggregate([
+{ $match: { event_time: { $type: "string" } } },
+{ $group: {
+_id: { $hour: { $toDate: "$event_time" } },
+data_gb: { $sum: "$data_gb" }
+} },
+{ $sort: { _id: 1 } }
+]);
+db.getCollection("usage-events").aggregate([
+{ $match: { session_seconds: { $gte: 0 } } },
+{ $group: {
+_id: null,
+average_seconds: { $avg: "$session_seconds" }
+} },
+{ $sort: { _id: 1 } }
+]);
+db.getCollection("usage-events").aggregate([
+{ $match: { tower: { $exists: true } } },
+{ $group: {
+_id: "$tower",
+events: { $sum: 1 }
+} },
+{ $sort: { events: -1, _id: 1 } },
+{ $limit: 1 }
+]);
