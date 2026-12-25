@@ -1,0 +1,4 @@
+db.createView("vw_order_status_counts", "orders", [
+  { $group: { _id: "$status", orderCount: { $sum: 1 }, orderValue: { $sum: "$total" } } },
+  { $project: { _id: 0, status: "$_id", orderCount: 1, orderValue: 1 } }
+]);

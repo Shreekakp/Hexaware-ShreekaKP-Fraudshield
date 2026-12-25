@@ -1,0 +1,4 @@
+db.createView("vw_unresolved_complaints", "communications", [
+  { $match: { category: "Complaint", resolved: false } },
+  { $project: { _id: 0, customerId: 1, messageText: 1, category: 1 } }
+]);
