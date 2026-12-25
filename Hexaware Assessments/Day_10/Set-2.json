@@ -1,0 +1,10 @@
+const stream = db.fraud_alerts.watch([
+  { $match: { operationType: "insert" } }
+]);
+
+for await (const change of stream) {
+  printjson({
+    alert: change.fullDocument,
+    receivedAt: new Date()
+  });
+}

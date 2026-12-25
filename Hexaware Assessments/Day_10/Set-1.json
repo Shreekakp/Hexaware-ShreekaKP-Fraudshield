@@ -1,0 +1,15 @@
+const stream = db.products.watch([
+  { $match: { operationType: "update" } }
+]);
+
+for await (const change of stream) {
+  const updated = change.updateDescription.updatedFields;
+
+  if (Object.prototype.hasOwnProperty.call(updated, "price")) {
+    printjson({
+      productId: change.documentKey._id,
+      newPrice: updated.price,
+      changedAt: new Date()
+    });
+  }
+}

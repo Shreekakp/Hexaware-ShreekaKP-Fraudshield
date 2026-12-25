@@ -1,0 +1,15 @@
+const stream = db.ward_alerts.watch([
+  {
+    $match: {
+      operationType: "insert",
+      "fullDocument.severity": "critical"
+    }
+  }
+]);
+
+for await (const change of stream) {
+  printjson({
+    ward: change.fullDocument.ward,
+    time: change.fullDocument.time
+  });
+}
