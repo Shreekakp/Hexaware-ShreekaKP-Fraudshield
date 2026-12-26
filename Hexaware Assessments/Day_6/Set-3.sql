@@ -1,4 +1,4 @@
-REATE DATABASE Day06Telecom;
+CREATE DATABASE Day06Telecom;
 GO
 
 USE Day06Telecom;
