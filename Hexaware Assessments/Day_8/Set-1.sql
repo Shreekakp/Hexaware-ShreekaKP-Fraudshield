@@ -1,160 +1,273 @@
-DROP PROCEDURE IF EXISTS TransferFunds;
-DELIMITER //
+CREATE DATABASE Day08Bank;
+GO
 
-CREATE PROCEDURE TransferFunds(
-    IN p_FromAccountID INT,
-    IN p_ToAccountID INT,
-    IN p_Amount DECIMAL(18,2),
-    IN p_FailAfterDebit TINYINT(1),
-    IN p_PostFee TINYINT(1),
-    IN p_FailFee TINYINT(1)
-)
+USE Day08Bank;
+GO
+
+ALTER DATABASE Day08Bank
+SET ALLOW_SNAPSHOT_ISOLATION ON;
+GO
+
+CREATE TABLE Accounts (
+    AccountID INT PRIMARY KEY,
+    CustomerName VARCHAR(100) NOT NULL,
+    Balance DECIMAL(14,2) NOT NULL CHECK (Balance >= 0),
+    Status VARCHAR(20) NOT NULL
+);
+
+CREATE TABLE Transactions (
+    TransactionID INT IDENTITY(1,1) PRIMARY KEY,
+    AccountID INT NOT NULL REFERENCES Accounts(AccountID),
+    TransactionType VARCHAR(20) NOT NULL,
+    Amount DECIMAL(14,2) NOT NULL,
+    BalanceAfter DECIMAL(14,2) NOT NULL,
+    TransactionDate DATETIME2 NOT NULL DEFAULT SYSDATETIME()
+);
+
+INSERT INTO Accounts VALUES
+(1,'Ravi',50000,'Active'),
+(2,'Priya',30000,'Active'),
+(3,'Arun',20000,'Blocked');
+GO
+
+CREATE PROCEDURE TransferFunds
+    @FromAccount INT,
+    @ToAccount INT,
+    @Amount DECIMAL(14,2),
+    @SimulateFailure BIT = 0
+AS
 BEGIN
-    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF @Amount IS NULL OR @Amount <= 0
+            THROW 50001, 'Invalid transfer amount.', 1;
+
+        IF @FromAccount IS NULL OR @ToAccount IS NULL
+           OR @FromAccount = @ToAccount
+            THROW 50002, 'Invalid account selection.', 1;
+
+        DECLARE @FromBalance DECIMAL(14,2);
+        DECLARE @FromStatus VARCHAR(20);
+        DECLARE @ToStatus VARCHAR(20);
+
+        SELECT
+            @FromBalance = Balance,
+            @FromStatus = Status
+        FROM Accounts WITH (UPDLOCK,HOLDLOCK)
+        WHERE AccountID = @FromAccount;
+
+        SELECT @ToStatus = Status
+        FROM Accounts WITH (UPDLOCK,HOLDLOCK)
+        WHERE AccountID = @ToAccount;
+
+        IF @FromStatus IS NULL OR @ToStatus IS NULL
+            THROW 50003, 'Account not found.', 1;
+
+        IF @FromStatus <> 'Active' OR @ToStatus <> 'Active'
+            THROW 50004, 'Account is not active.', 1;
+
+        IF @FromBalance < @Amount
+            THROW 50005, 'Insufficient balance.', 1;
+
+        UPDATE Accounts
+        SET Balance = Balance - @Amount
+        WHERE AccountID = @FromAccount;
+
+        IF @SimulateFailure = 1
+            THROW 50006, 'Simulated failure after debit.', 1;
+
+        UPDATE Accounts
+        SET Balance = Balance + @Amount
+        WHERE AccountID = @ToAccount;
+
+        INSERT INTO Transactions (
+            AccountID,TransactionType,Amount,BalanceAfter
+        )
+        SELECT AccountID,'Debit',-@Amount,Balance
+        FROM Accounts
+        WHERE AccountID = @FromAccount;
+
+        INSERT INTO Transactions (
+            AccountID,TransactionType,Amount,BalanceAfter
+        )
+        SELECT AccountID,'Credit',@Amount,Balance
+        FROM Accounts
+        WHERE AccountID = @ToAccount;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+    END CATCH;
+END;
+GO
+
+SELECT * FROM Accounts;
+
+EXEC TransferFunds
+    @FromAccount = 1,
+    @ToAccount = 2,
+    @Amount = 5000;
+
+SELECT * FROM Accounts;
+
+SELECT * FROM Transactions;
+
+SELECT * FROM Accounts;
+
+BEGIN TRY
+    EXEC TransferFunds
+        @FromAccount = 1,
+        @ToAccount = 2,
+        @Amount = 2000,
+        @SimulateFailure = 1;
+END TRY
+BEGIN CATCH
+    SELECT ERROR_MESSAGE() AS ErrorMessage;
+END CATCH;
+
+SELECT * FROM Accounts;
+
+SET XACT_ABORT ON;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE Accounts
+    SET Balance = Balance - 1000
+    WHERE AccountID = 1
+      AND Status = 'Active'
+      AND Balance >= 1000;
+
+    IF @@ROWCOUNT <> 1
+        THROW 50007, 'Debit failed.', 1;
+
+    UPDATE Accounts
+    SET Balance = Balance + 1000
+    WHERE AccountID = 2
+      AND Status = 'Active';
+
+    IF @@ROWCOUNT <> 1
+        THROW 50008, 'Credit failed.', 1;
+
+    INSERT INTO Transactions (
+        AccountID,TransactionType,Amount,BalanceAfter
+    )
+    SELECT AccountID,'Debit',-1000,Balance
+    FROM Accounts WHERE AccountID = 1;
+
+    INSERT INTO Transactions (
+        AccountID,TransactionType,Amount,BalanceAfter
+    )
+    SELECT AccountID,'Credit',1000,Balance
+    FROM Accounts WHERE AccountID = 2;
+
+    SAVE TRANSACTION FeeSavepoint;
+
+    UPDATE Accounts
+    SET Balance = Balance - 50
+    WHERE AccountID = 1 AND Balance >= 50;
+
+    IF @@ROWCOUNT = 1
     BEGIN
-        ROLLBACK;
-        RESIGNAL;
+        INSERT INTO Transactions (
+            AccountID,TransactionType,Amount,BalanceAfter
+        )
+        SELECT AccountID,'Fee',-50,Balance
+        FROM Accounts WHERE AccountID = 1;
+
+        ROLLBACK TRANSACTION FeeSavepoint;
     END;
 
-    START TRANSACTION;
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0
+        ROLLBACK TRANSACTION;
 
-    IF p_Amount IS NULL OR p_Amount <= 0 OR p_FromAccountID IS NULL OR p_ToAccountID IS NULL OR p_FromAccountID = p_ToAccountID THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid transfer details.';
-    END IF;
+    THROW;
+END CATCH;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM Accounts
-        WHERE AccountID = p_FromAccountID AND Status = 'Active' AND Balance >= p_Amount
-        FOR UPDATE
-    ) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Source account is inactive or has insufficient funds.';
-    END IF;
+SELECT * FROM Accounts;
+SELECT * FROM Transactions;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM Accounts
-        WHERE AccountID = p_ToAccountID AND Status = 'Active'
-        FOR UPDATE
-    ) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Destination account is inactive or missing.';
-    END IF;
+DECLARE @MonthStart DATE = DATEFROMPARTS(
+    YEAR(GETDATE()),MONTH(GETDATE()),1
+);
 
-    UPDATE Accounts SET Balance = Balance - p_Amount
-    WHERE AccountID = p_FromAccountID;
-
-    IF p_FailAfterDebit = 1 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Deliberate failure after debit.';
-    END IF;
-
-    UPDATE Accounts SET Balance = Balance + p_Amount
-    WHERE AccountID = p_ToAccountID;
-
-    INSERT INTO AccountTransactions (AccountID, Amount, BalanceAfter, TransactionDate)
-    SELECT AccountID, -p_Amount, Balance, NOW()
-    FROM Accounts WHERE AccountID = p_FromAccountID;
-
-    INSERT INTO AccountTransactions (AccountID, Amount, BalanceAfter, TransactionDate)
-    SELECT AccountID, p_Amount, Balance, NOW()
-    FROM Accounts WHERE AccountID = p_ToAccountID;
-
-    IF p_PostFee = 1 THEN
-        BEGIN
-            DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
-            BEGIN
-                ROLLBACK TO SAVEPOINT FeeSavepoint;
-            END;
-
-            SAVEPOINT FeeSavepoint;
-
-            IF NOT EXISTS (
-                SELECT 1 FROM Accounts WHERE AccountID = p_FromAccountID AND Balance >= 5
-            ) THEN
-                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient funds for fee.';
-            END IF;
-
-            UPDATE Accounts SET Balance = Balance - 5
-            WHERE AccountID = p_FromAccountID;
-
-            INSERT INTO AccountFees (AccountID, FeeAmount, FeeDate)
-            VALUES (p_FromAccountID, 5, NOW());
-
-            INSERT INTO AccountTransactions (AccountID, Amount, BalanceAfter, TransactionDate)
-            SELECT AccountID, -5, Balance, NOW()
-            FROM Accounts WHERE AccountID = p_FromAccountID;
-
-            IF p_FailFee = 1 THEN
-                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Deliberate fee failure.';
-            END IF;
-        END;
-    END IF;
-
-    COMMIT;
-END //
-
-DELIMITER ;
-
-SELECT AccountID, Balance, Status FROM Accounts WHERE AccountID IN (1, 2);
-CALL TransferFunds(1, 2, 100, 0, 0, 0);
-SELECT AccountID, Balance, Status FROM Accounts WHERE AccountID IN (1, 2);
-
-DROP TEMPORARY TABLE IF EXISTS BeforeTransfer;
-CREATE TEMPORARY TABLE BeforeTransfer (AccountID INT, Balance DECIMAL(18,2));
-INSERT INTO BeforeTransfer SELECT AccountID, Balance FROM Accounts WHERE AccountID IN (1, 2);
-
-DROP PROCEDURE IF EXISTS TestTransferFailure;
-DELIMITER //
-CREATE PROCEDURE TestTransferFailure()
-BEGIN
-    DECLARE v_msg TEXT;
-    DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
-    BEGIN
-        GET DIAGNOSTICS CONDITION 1 v_msg = MESSAGE_TEXT;
-        SELECT v_msg AS ErrorMessage;
-    END;
-    CALL TransferFunds(1, 2, 100, 1, 0, 0);
-END //
-DELIMITER ;
-
-CALL TestTransferFailure();
-DROP PROCEDURE IF EXISTS TestTransferFailure;
-
-SELECT b.AccountID, b.Balance AS BalanceBefore, a.Balance AS BalanceAfter,
-       CASE WHEN b.Balance = a.Balance THEN 'Unchanged' ELSE 'Changed' END AS RollbackResult
-FROM BeforeTransfer b
-JOIN Accounts a ON a.AccountID = b.AccountID;
-DROP TEMPORARY TABLE IF EXISTS BeforeTransfer;
-
-SELECT AccountID, Balance FROM Accounts WHERE AccountID IN (1, 2);
-CALL TransferFunds(1, 2, 100, 0, 1, 1);
-SELECT AccountID, Balance FROM Accounts WHERE AccountID IN (1, 2);
-
-SET @MonthStart = '2026-12-01';
 WITH StatementCTE AS (
-    SELECT TransactionID, AccountID, TransactionDate, Amount, BalanceAfter,
-           ROW_NUMBER() OVER (
-               PARTITION BY AccountID ORDER BY TransactionDate, TransactionID
-           ) AS RowNum,
-           LAG(BalanceAfter) OVER (
-               PARTITION BY AccountID ORDER BY TransactionDate, TransactionID
-           ) AS PreviousBalance
-    FROM AccountTransactions
+    SELECT
+        TransactionID,
+        AccountID,
+        TransactionType,
+        Amount,
+        BalanceAfter,
+        TransactionDate,
+        ROW_NUMBER() OVER (
+            PARTITION BY AccountID
+            ORDER BY TransactionDate,TransactionID
+        ) AS RowNum,
+        LAG(BalanceAfter) OVER (
+            PARTITION BY AccountID
+            ORDER BY TransactionDate,TransactionID
+        ) AS PreviousBalance
+    FROM Transactions
 )
-SELECT TransactionID, AccountID, TransactionDate, Amount, BalanceAfter, RowNum, PreviousBalance
+SELECT
+    TransactionID,
+    AccountID,
+    TransactionType,
+    Amount,
+    COALESCE(PreviousBalance,BalanceAfter - Amount) AS PreviousBalance,
+    BalanceAfter,
+    TransactionDate,
+    RowNum
 FROM StatementCTE
 WHERE TransactionDate >= @MonthStart
-  AND TransactionDate < DATE_ADD(@MonthStart, INTERVAL 1 MONTH)
-ORDER BY AccountID, TransactionDate, TransactionID;
+  AND TransactionDate < DATEADD(MONTH,1,@MonthStart)
+ORDER BY AccountID,RowNum;
 
-START TRANSACTION;
-UPDATE Accounts SET Balance = Balance - 1 WHERE AccountID = 1 AND Balance >= 1;
-SELECT SLEEP(15);
-ROLLBACK;
 
-SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
-SELECT AccountID, Balance FROM Accounts WHERE AccountID = 1;
-SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
-START TRANSACTION;
-SELECT AccountID, Balance FROM Accounts WHERE AccountID = 1;
-SELECT SLEEP(15);
-SELECT AccountID, Balance FROM Accounts WHERE AccountID = 1;
-COMMIT;
-SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+USE Day08Bank;
+GO
+
+BEGIN TRANSACTION;
+
+UPDATE Accounts
+SET Balance = Balance + 100
+WHERE AccountID = 1;
+
+WAITFOR DELAY '00:00:15';
+
+COMMIT TRANSACTION;
+
+USE Day08Bank;
+GO
+
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+SELECT * FROM Accounts
+WHERE AccountID = 1;
+
+USE Day08Bank;
+GO
+
+SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
+
+BEGIN TRANSACTION;
+
+SELECT * FROM Accounts
+WHERE AccountID = 1;
+
+COMMIT TRANSACTION;
+
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
